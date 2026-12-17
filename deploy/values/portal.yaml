@@ -10,7 +10,7 @@ env:
 
 ingress:
   enabled: true
-  host: portal.127.0.0.1.sslip.io
+  host: portal.localhost
 
 persistence:
   enabled: true   # services and events (state.json) survive restarts

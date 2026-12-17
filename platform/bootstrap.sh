@@ -30,30 +30,49 @@ info "3/7 Argo CD"
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -n argocd --server-side --force-conflicts \
   -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml >/dev/null
-kubectl apply -f "$ROOT/platform/argocd/config.yaml" >/dev/null
+kubectl apply --server-side --force-conflicts -f "$ROOT/platform/argocd/config.yaml" >/dev/null
 render "$ROOT/platform/argocd/ingress.yaml" | kubectl apply -f - >/dev/null
 kubectl -n argocd rollout restart deployment argocd-server >/dev/null   # pick up server.insecure
 kubectl -n argocd rollout status deployment argocd-server --timeout=300s >/dev/null
 kubectl -n argocd rollout status statefulset argocd-application-controller --timeout=300s >/dev/null
 
 ARGO="http://argocd.${DOMAIN}${PORT_SUFFIX}"
+code=000
 for i in $(seq 60); do
-  curl -sf "$ARGO/api/version" >/dev/null && break
-  [[ $i == 60 ]] && die "Argo CD does not answer at $ARGO"
+  code=$(curl -s -o /dev/null -w '%{http_code}' "$ARGO/api/version" || true)
+  [[ $code == 200 ]] && break
+  [[ $i == 60 ]] && die "Argo CD does not answer at $ARGO (last HTTP status: $code; 000 = nothing listening, 404 = ingress not ready, 3xx = something else owns the port)"
   sleep 3
 done
 
 info "4/7 Argo CD token for the portal"
 json_field() { python3 -c 'import sys,json; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
+# argo_api METHOD PATH [curl args...]: prints the body, or stops with Argo CD's own error.
+argo_api() {
+  local method=$1 path=$2 out code; shift 2
+  out=$(curl -s -X "$method" -w $'\n%{http_code}' -H 'Content-Type: application/json' "$@" "$ARGO$path") ||
+    die "cannot reach $ARGO$path"
+  code=${out##*$'\n'}
+  [[ $code == 2* ]] || die "Argo CD: $method $path -> HTTP $code: ${out%$'\n'*}"
+  printf '%s' "${out%$'\n'*}"
+}
 ADMIN_PASSWORD=$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d)
+[[ -n "$ADMIN_PASSWORD" ]] || die "argocd-initial-admin-secret is missing (was the admin password changed or the secret deleted?)"
 old_token=$(kubectl -n platform get secret portal-secrets -o jsonpath='{.data.ARGOCD_TOKEN}' 2>/dev/null | base64 -d || true)
 if [[ -n "$old_token" ]] && curl -sf -H "Authorization: Bearer $old_token" "$ARGO/api/v1/applications" >/dev/null; then
   ARGOCD_TOKEN="$old_token"
 else
-  admin_token=$(curl -sf "$ARGO/api/v1/session" -H 'Content-Type: application/json' \
-    -d "{\"username\":\"admin\",\"password\":\"${ADMIN_PASSWORD}\"}" | json_field token)
-  ARGOCD_TOKEN=$(curl -sf -X POST "$ARGO/api/v1/account/portal/token" -H "Authorization: Bearer $admin_token" \
-    -H 'Content-Type: application/json' -d '{"name":"portal"}' | json_field token)
+  body=$(argo_api POST /api/v1/session -d "{\"username\":\"admin\",\"password\":\"${ADMIN_PASSWORD}\"}")
+  admin_token=$(printf '%s' "$body" | json_field token)
+  # The "portal" account comes from argocd-cm; the server can need a moment to see it.
+  for i in $(seq 10); do
+    if body=$(argo_api POST /api/v1/account/portal/token -H "Authorization: Bearer $admin_token" -d '{"name":"portal"}' 2>/tmp/argo_err); then
+      ARGOCD_TOKEN=$(printf '%s' "$body" | json_field token)
+      break
+    fi
+    [[ $i == 10 ]] && die "$(cat /tmp/argo_err)"
+    sleep 3
+  done
 fi
 
 info "5/7 secrets (repository access for Argo CD, settings for the portal)"
