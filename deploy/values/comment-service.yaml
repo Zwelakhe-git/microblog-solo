@@ -1,0 +1,10 @@
+# Helm values for comment-service (chart: charts/service).
+image:
+  repository: k3d-microblog-registry:5050/comment-service
+  tag: latest
+
+ingress:
+  enabled: true
+  host: comment-service.localhost
+
+env: {}

@@ -1,0 +1,30 @@
+# Argo CD Application for comment-service. Created by the developer portal.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: comment-service
+  namespace: argocd
+  labels:
+    microblog-solo/kind: service
+  finalizers:
+    # deleting this Application also deletes what it deployed
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Zwelakhe-git/microblog-solo.git
+    targetRevision: main
+    path: charts/service
+    helm:
+      releaseName: comment-service
+      valueFiles:
+        - ../../deploy/values/comment-service.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: microblog
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
