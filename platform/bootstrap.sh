@@ -28,6 +28,13 @@ if ! k3d cluster get "$CLUSTER" >/dev/null 2>&1; then
 fi
 kubectl config use-context "k3d-${CLUSTER}" >/dev/null
 
+# Cluster DNS: ask public resolvers directly, not whatever DNS WSL/VPN had at startup.
+kubectl -n kube-system get configmap coredns -o yaml \
+  | sed 's#forward . /etc/resolv.conf#forward . 1.1.1.1 8.8.8.8#' \
+  | kubectl apply -f - >/dev/null
+kubectl -n kube-system rollout restart deployment coredns >/dev/null
+kubectl -n kube-system rollout status deployment coredns --timeout=120s >/dev/null
+
 info "3/7 Argo CD"
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -n argocd --server-side --force-conflicts \

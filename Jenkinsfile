@@ -68,6 +68,15 @@ spec:
                             return null
                         }.findAll { it }.unique().join(' ')
                     }
+                    // Also build every service whose values file still says "tag: latest":
+                    // CI never built it (created before Jenkins worked, or a missed commit).
+                    if (!params.SERVICES?.trim() && !subject.contains('[skip ci]')) {
+                        def neverBuilt = sh(returnStdout: true, script: '''
+                            grep -l '^  tag: latest' deploy/values/*.yaml 2>/dev/null | xargs -r -n1 basename | sed 's/\\.yaml$//' || true
+                        ''').readLines().collect { it.trim() }.findAll { it }
+                        if (neverBuilt) { echo "Never built by CI: ${neverBuilt}" }
+                        services = (services.tokenize(' ') + neverBuilt).unique().join(' ')
+                    }
                     // keep only services that still exist (a delete also "changes" files)
                     env.BUILD_LIST = services.tokenize(' ').findAll { name ->
                         name == 'portal' ? fileExists('portal/Dockerfile') : fileExists("services/${name}/Dockerfile")
