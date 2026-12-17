@@ -1,0 +1,30 @@
+# Argo CD Application for [[.Name]]. Created by the developer portal.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: [[.Name]]
+  namespace: argocd
+  labels:
+    microblog-solo/kind: service
+  finalizers:
+    # deleting this Application also deletes what it deployed
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: [[.RepoURL]]
+    targetRevision: [[.Branch]]
+    path: charts/service
+    helm:
+      releaseName: [[.Name]]
+      valueFiles:
+        - ../../deploy/values/[[.Name]].yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: microblog
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

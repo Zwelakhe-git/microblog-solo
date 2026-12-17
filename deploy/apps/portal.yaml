@@ -1,0 +1,31 @@
+# The developer portal itself, deployed by Argo CD like any other service.
+# If your GitHub repository is not Zwelakhe-git/microblog-solo, change repoURL here
+# (platform/bootstrap.sh checks it against GITHUB_REPO in .env).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: portal
+  namespace: argocd
+  labels:
+    microblog-solo/kind: platform
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Zwelakhe-git/microblog-solo.git
+    targetRevision: main
+    path: charts/service
+    helm:
+      releaseName: portal
+      valueFiles:
+        - ../../deploy/values/portal.yaml
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: platform
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

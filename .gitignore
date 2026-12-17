@@ -1,0 +1,9 @@
+.env
+node_modules/
+portal/data/
+portal/web/dist/*
+!portal/web/dist/.gitkeep
+*.exe
+.idea/
+.vscode/
+*.tsbuildinfo

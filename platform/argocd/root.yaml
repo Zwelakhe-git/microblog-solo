@@ -1,0 +1,29 @@
+# The "app of apps": Argo CD watches deploy/apps/ and creates one Application
+# per file. Creating a service in the portal = a new file there.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: ${REPO_URL}
+    targetRevision: ${GITHUB_BRANCH}
+    path: deploy/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true      # file deleted from deploy/apps -> Application deleted
+      selfHeal: true
+    syncOptions:
+      - RespectIgnoreDifferences=true
+  # Preview Builds pins an image tag by setting a Helm parameter on the child
+  # Application. Without this the root app would "heal" it straight back.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jsonPointers:
+        - /spec/source/helm/parameters

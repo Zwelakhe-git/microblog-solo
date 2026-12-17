@@ -1,0 +1,30 @@
+# Defaults; deploy/values/<service>.yaml overrides what it needs.
+image:
+  repository: ""        # required, e.g. k3d-microblog-registry:5050/feed-service
+  tag: latest
+  pullPolicy: ""        # empty = Always for "latest", IfNotPresent for fixed tags
+
+replicas: 1
+port: 8080              # every service listens on 8080 inside the cluster ($PORT)
+
+# Plain environment variables.
+env: {}
+# Name of a Secret whose keys all become environment variables.
+envFromSecret: ""
+
+probes:
+  liveness: /health
+  readiness: /ready
+
+resources:
+  requests: { cpu: 20m, memory: 32Mi }
+  limits: { memory: 256Mi }
+
+ingress:
+  enabled: false
+  host: ""              # e.g. feed-service.127.0.0.1.sslip.io
+
+persistence:
+  enabled: false
+  size: 1Gi
+  mountPath: /data

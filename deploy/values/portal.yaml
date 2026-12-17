@@ -1,0 +1,17 @@
+image:
+  repository: k3d-microblog-registry:5050/portal
+  tag: latest
+
+# GitHub, Argo CD and login settings come from the Secret that
+# platform/bootstrap.sh creates from your .env.
+envFromSecret: portal-secrets
+env:
+  TZ: Europe/Moscow
+
+ingress:
+  enabled: true
+  host: portal.127.0.0.1.sslip.io
+
+persistence:
+  enabled: true   # services and events (state.json) survive restarts
+  size: 1Gi

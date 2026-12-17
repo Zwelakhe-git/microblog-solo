@@ -1,0 +1,33 @@
+# Applied by platform/bootstrap.sh on top of the stock Argo CD install.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cmd-params-cm
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: argocd }
+data:
+  server.insecure: "true"   # plain HTTP behind the ingress, fine on your own PC
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-cm
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: argocd }
+data:
+  # A robot account for the portal: it can only use API tokens, not log in.
+  accounts.portal: apiKey
+  timeout.reconciliation: 60s   # check Git every minute (default is 3)
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: argocd-rbac-cm
+  namespace: argocd
+  labels: { app.kubernetes.io/part-of: argocd }
+data:
+  # The portal may read, change (image tag) and sync applications. Nothing else.
+  policy.csv: |
+    p, portal, applications, get, */*, allow
+    p, portal, applications, update, */*, allow
+    p, portal, applications, sync, */*, allow

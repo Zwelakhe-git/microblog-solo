@@ -1,0 +1,5 @@
+apiVersion: v2
+name: service
+description: One chart for every microblog-solo service; each service only has its own values file in deploy/values/.
+type: application
+version: 0.1.0
