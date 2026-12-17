@@ -1,0 +1,11 @@
+# Databases and brokers the Microblog services need. Deployed by the "data"
+# Argo CD app (deploy/apps/data.yaml). Passwords live in Secrets that
+# platform/bootstrap.sh creates; nothing secret is in Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: data
+resources:
+  - postgres.yaml
+  - redis.yaml
+  - rabbitmq.yaml
+  - minio.yaml

@@ -26,6 +26,8 @@ spec:
           env:
             - name: PORT
               value: {{ .Values.port | quote }}
+            - name: APP_PORT          # the team's services read this one
+              value: {{ .Values.port | quote }}
             {{- range $k, $v := .Values.env }}
             - name: {{ $k }}
               value: {{ $v | quote }}

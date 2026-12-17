@@ -24,6 +24,8 @@ microservices through a "Golden Path" and deploys them with GitOps.
 | `deploy/apps/` | one Argo CD Application per service (the portal adds/removes files) |
 | `deploy/values/` | per-service Helm values: image, address, env |
 | `platform/` | scripts that set up the cluster, Argo CD and registry |
+| `platform/data/` | PostgreSQL, Redis, RabbitMQ, MinIO (Argo CD app `data`, namespace `data`) |
+| `db/` | the team's migrations + runner, applied before every sync of Argo CD app `db` |
 | `Jenkinsfile` | the CI pipeline (Jenkins itself: `deploy/apps/jenkins.yaml`) |
 
 ## How the pieces fit
@@ -89,6 +91,9 @@ With `HTTP_PORT=8000` in `.env`, add `:8000` to each.
 | Argo CD | http://argocd.localhost (admin / printed by bootstrap) |
 | Jenkins | http://jenkins.localhost (admin / printed by bootstrap) |
 | A service | http://&lt;name&gt;.localhost |
+| RabbitMQ UI | http://rabbitmq.localhost (microblog / printed by bootstrap) |
+| MinIO console | http://minio.localhost (microblog / printed by bootstrap) |
+| PostgreSQL | `kubectl -n data exec -it postgres-0 -- psql -U microblog microblog` |
 | Registry | localhost:5050 on your PC, `k3d-microblog-registry:5050` in the cluster |
 
 Names ending in `.localhost` always mean 127.0.0.1: Chrome, curl and Linux
@@ -96,6 +101,20 @@ answer them without asking DNS. One port then serves every app: Traefik (the
 cluster's ingress) reads the name the browser sends and picks the app. The team
 server does the same with `*.81.26.178.49.sslip.io`, a public DNS name that
 points to that IP.
+
+## Settings for services
+
+Every service gets the Secret `microblog-env` (namespace `microblog`) as
+environment variables, with the same names as in the team project:
+`POSTGRES_*`, `REDIS_*`, `RABBITMQ_*` (exchange `microblog.events`), `MINIO_*`
+(bucket `microblog-media`), and `<NAME>_SERVICE_URL` for every service
+(`http://<name>.microblog.svc.cluster.local`). Inside the cluster every
+service listens on 8080 (`PORT` and `APP_PORT`); its Service answers on port 80.
+`platform/bootstrap.sh` creates the passwords once and reuses them.
+
+New migrations: add `db/migrations/NNNN_name.sql` and list it in
+`db/kustomization.yaml`. Never edit an applied migration (the runner checks
+checksums); write a new one instead.
 
 ## Troubleshooting
 

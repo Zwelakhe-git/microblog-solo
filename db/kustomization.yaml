@@ -1,0 +1,41 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: data
+
+resources:
+  - job.yaml
+
+configMapGenerator:
+  - name: microblog-db-sql
+    files:
+      - migrations/0001_types_and_helpers.sql
+      - migrations/0002_users.sql
+      - migrations/0003_posts_and_media.sql
+      - migrations/0004_comments_and_relations.sql
+      - migrations/0005_reports_and_notifications.sql
+      - migrations/0006_service_schemas.sql
+      - migrations/0007_service_permissions.sql
+      - migrations/0008_post_author_reads.sql
+      - migrations/0009_profile_account_operations.sql
+      - migrations/0010_counters.sql
+      - migrations/0011_audit_and_notifications.sql
+      - migrations/0012_guards_and_soft_delete.sql
+      - migrations/0013_fts.sql
+      - migrations/0014_login_rate_limit.sql
+      - migrations/0015_post_engagement_mv.sql
+      - migrations/0016_media_files.sql
+      - migrations/0017_notification_dedup.sql
+  - name: microblog-db-runner
+    files:
+      - scripts/migrate.sh
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    app.kubernetes.io/name: microblog-db-migrations
+    app.kubernetes.io/component: db-schema
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-1"

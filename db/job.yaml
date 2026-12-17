@@ -1,0 +1,101 @@
+# Applies db/migrations before every sync of the "db" Argo CD app (PreSync hook).
+# Copied from the team repo; only the host, the secret name and the namespace differ.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: microblog-db-migrations
+  labels:
+    app.kubernetes.io/name: microblog-db-migrations
+    app.kubernetes.io/component: db-schema
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: microblog-db-migrations
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+      containers:
+        - name: migrate
+          image: postgres:16
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/bash", "/scripts/migrate.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          env:
+            - name: PGHOST
+              value: postgres.data.svc.cluster.local
+            - name: PGPORT
+              value: "5432"
+            - name: PGDATABASE
+              value: microblog
+            - name: PGUSER
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_USER } }
+            - name: PGPASSWORD
+              valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_PASSWORD } }
+            - name: MIGRATIONS_DIR
+              value: /migrations
+            - name: MIGRATIONS_LOCK_KEY
+              value: "815001"
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          volumeMounts:
+            - { name: sql, mountPath: /migrations, readOnly: true }
+            - { name: runner, mountPath: /scripts, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: sql
+          configMap: { name: microblog-db-sql }
+        - name: runner
+          configMap: { name: microblog-db-runner, defaultMode: 0755 }
+        - name: tmp
+          emptyDir: {}
+---
+# Every 10 minutes: refresh the "trending" materialized view and clean old login attempts.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: refresh-post-engagement-mv
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 1
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: OnFailure
+          containers:
+            - name: refresh
+              image: postgres:16
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "-c"]
+              args:
+                - |
+                  export PGPASSWORD="$POSTGRES_PASSWORD"
+                  psql -h postgres.data.svc.cluster.local -U "$POSTGRES_USER" -d microblog \
+                    -c "REFRESH MATERIALIZED VIEW CONCURRENTLY feed.post_engagement_7d;" \
+                    -c "DELETE FROM auth.login_attempts WHERE attempted_at < now() - interval '24 hours';"
+              env:
+                - name: POSTGRES_USER
+                  valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_USER } }
+                - name: POSTGRES_PASSWORD
+                  valueFrom: { secretKeyRef: { name: postgres-credentials, key: POSTGRES_PASSWORD } }
+              resources:
+                requests: { cpu: 20m, memory: 32Mi }
+                limits: { memory: 128Mi }

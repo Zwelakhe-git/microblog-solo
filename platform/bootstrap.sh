@@ -35,6 +35,16 @@ kubectl -n kube-system get configmap coredns -o yaml \
 kubectl -n kube-system rollout restart deployment coredns >/dev/null
 kubectl -n kube-system rollout status deployment coredns --timeout=120s >/dev/null
 
+# Images you already have in Docker: copy them into the cluster instead of downloading again.
+for img in postgres:16 redis:7-alpine rabbitmq:4-management-alpine pgsty/minio:RELEASE.2026-08-04T00-00-00Z; do
+  if docker image inspect "$img" >/dev/null 2>&1 &&
+     ! docker exec "k3d-${CLUSTER}-server-0" crictl inspecti "docker.io/$img" >/dev/null 2>&1 &&
+     ! docker exec "k3d-${CLUSTER}-server-0" crictl inspecti "$img" >/dev/null 2>&1; then
+    info "importing $img into the cluster"
+    k3d image import "$img" -c "$CLUSTER" >/dev/null
+  fi
+done
+
 info "3/7 Argo CD"
 kubectl create namespace argocd --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 kubectl apply -n argocd --server-side --force-conflicts \
@@ -120,6 +130,46 @@ kubectl -n ci create secret generic jenkins-github \
   --from-literal=username="${GITHUB_REPO%%/*}" --from-literal=token="$GITHUB_TOKEN" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
+# Data services (platform/data) and the settings every Microblog service gets.
+# Passwords are generated once and reused on every run.
+secret_value() {  # namespace secret key -> value, or empty
+  kubectl -n "$1" get secret "$2" -o jsonpath="{.data.$3}" 2>/dev/null | base64 -d 2>/dev/null || true
+}
+new_password() { head -c 24 /dev/urandom | base64 | tr -d '=+/'; }
+PG_PASSWORD=$(secret_value data postgres-credentials POSTGRES_PASSWORD);     PG_PASSWORD=${PG_PASSWORD:-$(new_password)}
+REDIS_PASSWORD=$(secret_value data redis-credentials REDIS_PASSWORD);         REDIS_PASSWORD=${REDIS_PASSWORD:-$(new_password)}
+RABBIT_PASSWORD=$(secret_value data rabbitmq-credentials RABBITMQ_DEFAULT_PASS); RABBIT_PASSWORD=${RABBIT_PASSWORD:-$(new_password)}
+MINIO_PASSWORD=$(secret_value data minio-credentials MINIO_ROOT_PASSWORD);   MINIO_PASSWORD=${MINIO_PASSWORD:-$(new_password)}
+
+apply_secret() {  # namespace name key=value...
+  local ns=$1 name=$2; shift 2
+  local args=(); for kv in "$@"; do args+=(--from-literal="$kv"); done
+  kubectl -n "$ns" create secret generic "$name" "${args[@]}" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+}
+for ns in data microblog; do kubectl create namespace "$ns" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; done
+apply_secret data postgres-credentials POSTGRES_USER=microblog POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_DB=microblog
+apply_secret data redis-credentials REDIS_PASSWORD="$REDIS_PASSWORD"
+apply_secret data rabbitmq-credentials RABBITMQ_DEFAULT_USER=microblog RABBITMQ_DEFAULT_PASS="$RABBIT_PASSWORD"
+apply_secret data minio-credentials MINIO_ROOT_USER=microblog MINIO_ROOT_PASSWORD="$MINIO_PASSWORD"
+
+svc() { echo "http://$1.microblog.svc.cluster.local"; }   # every service listens on port 80 in the cluster
+apply_secret microblog microblog-env \
+  APP_ENV=development LOG_LEVEL=info \
+  POSTGRES_HOST=postgres.data.svc.cluster.local POSTGRES_PORT=5432 POSTGRES_DB=microblog \
+  POSTGRES_USER=microblog POSTGRES_PASSWORD="$PG_PASSWORD" POSTGRES_SSLMODE=disable \
+  REDIS_HOST=redis.data.svc.cluster.local REDIS_PORT=6379 REDIS_PASSWORD="$REDIS_PASSWORD" \
+  RABBITMQ_HOST=rabbitmq.data.svc.cluster.local RABBITMQ_PORT=5672 \
+  RABBITMQ_USER=microblog RABBITMQ_PASSWORD="$RABBIT_PASSWORD" RABBITMQ_EXCHANGE=microblog.events \
+  MINIO_HOST=minio.data.svc.cluster.local MINIO_PORT=9000 MINIO_USE_SSL=false \
+  MINIO_ROOT_USER=microblog MINIO_ROOT_PASSWORD="$MINIO_PASSWORD" MINIO_BUCKET=microblog-media \
+  AUTH_SERVICE_URL="$(svc auth-service)" PROFILE_SERVICE_URL="$(svc profile-service)" \
+  POST_SERVICE_URL="$(svc post-service)" COMMENT_SERVICE_URL="$(svc comment-service)" \
+  FEED_SERVICE_URL="$(svc feed-service)" LENTA_SERVICE_URL="$(svc feed-service)" \
+  MEDIA_SERVICE_URL="$(svc media-service)" MODERATION_SERVICE_URL="$(svc moderation-service)" \
+  NOTIFICATION_SERVICE_URL="$(svc notification-service)"
+# services read their settings only at start: restart them if the settings changed
+kubectl -n microblog rollout restart deployment >/dev/null 2>&1 || true
+
 info "6/7 portal image"
 bash "$ROOT/platform/build.sh" portal
 
@@ -134,6 +184,9 @@ Done. Argo CD needs a minute or two to deploy the portal.
   Portal   http://portal.${DOMAIN}${PORT_SUFFIX}
   Argo CD  ${ARGO}   (user: admin, password: ${ADMIN_PASSWORD})
   Jenkins  http://jenkins.${DOMAIN}${PORT_SUFFIX}   (user: admin, password: ${JENKINS_PASSWORD})
+  RabbitMQ http://rabbitmq.${DOMAIN}${PORT_SUFFIX}  (user: microblog, password: ${RABBIT_PASSWORD})
+  MinIO    http://minio.${DOMAIN}${PORT_SUFFIX}     (user: microblog, password: ${MINIO_PASSWORD})
+  Postgres kubectl -n data exec -it postgres-0 -- psql -U microblog microblog
            first start takes a few minutes (it installs plugins)
 
   kubectl get applications -n argocd     # what Argo CD manages

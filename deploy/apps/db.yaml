@@ -1,0 +1,26 @@
+# database migrations (PreSync Job) + MV refresh CronJob
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: db
+  namespace: argocd
+  labels:
+    microblog-solo/kind: platform
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/Zwelakhe-git/microblog-solo.git
+    targetRevision: main
+    path: db
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+    retry:            # the first run may wait for images and for Postgres to start
+      limit: 10
+      backoff: { duration: 30s, factor: 2, maxDuration: 5m }

@@ -7,4 +7,7 @@ ingress:
   enabled: true
   host: feed-service.localhost
 
+# Postgres, Redis, RabbitMQ, MinIO and other services' addresses (platform/bootstrap.sh)
+envFromSecret: microblog-env
+
 env: {}
