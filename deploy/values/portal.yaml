@@ -1,6 +1,6 @@
 image:
   repository: k3d-microblog-registry:5050/portal
-  tag: latest
+  tag: "20261217-2151-2fea00a"
 
 # GitHub, Argo CD and login settings come from the Secret that
 # platform/bootstrap.sh creates from your .env.
