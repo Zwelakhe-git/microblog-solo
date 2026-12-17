@@ -1,7 +1,7 @@
 # Helm values for notification-service (chart: charts/service).
 image:
   repository: k3d-microblog-registry:5050/notification-service
-  tag: latest
+  tag: "20261217-2131-54a334d"
 
 ingress:
   enabled: true
