@@ -1,7 +1,7 @@
 # Helm values for post-service (chart: charts/service).
 image:
   repository: k3d-microblog-registry:5050/post-service
-  tag: latest
+  tag: "20261217-2140-6e4c316"
 
 ingress:
   enabled: true
