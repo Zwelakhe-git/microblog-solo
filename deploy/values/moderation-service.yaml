@@ -1,7 +1,7 @@
 # Helm values for moderation-service (chart: charts/service).
 image:
   repository: k3d-microblog-registry:5050/moderation-service
-  tag: latest
+  tag: "20261217-2133-e5b843e"
 
 ingress:
   enabled: true
