@@ -54,19 +54,18 @@ export default function CreateService() {
       {error && <div className="alert error">{error}</div>}
       {created && (
         <div className="alert success">
-          <b>{created.service_name}</b> was committed to Git. Argo CD will pick it up within a few minutes.
+          <b>{created.service_name}</b> was committed to Git. From here it is automatic:
           <ol>
+            <li>Jenkins notices the commit (within a minute) and builds the image.</li>
+            <li>Its bot commits the new image tag to <code>deploy/values/{created.service_name}.yaml</code>.</li>
             <li>
-              Pull the new code: <code>git pull</code>
-            </li>
-            <li>
-              Build and push its image: <code>./platform/build.sh {created.service_name}</code>
-            </li>
-            <li>
-              Watch it turn Healthy in the <Link to="/services">Service Catalog</Link>, then open{' '}
+              Argo CD deploys it. Watch it turn Healthy in the <Link to="/services">Service Catalog</Link>, then open{' '}
               <a href={created.url} target="_blank" rel="noreferrer">
                 {created.url}
               </a>
+            </li>
+            <li>
+              To edit the code: <code>git pull</code>, change <code>services/{created.service_name}/</code>, push.
             </li>
           </ol>
         </div>

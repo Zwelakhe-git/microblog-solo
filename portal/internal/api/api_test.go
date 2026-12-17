@@ -283,13 +283,15 @@ func TestPreview(t *testing.T) {
 	e := newEnv(t, false)
 	e.do(t, "POST", "/api/v1/services", `{"service_name":"feed"}`)
 	e.do(t, "POST", "/api/v1/services", `{"service_name":"broken"}`)
-	e.argo.apps = []argocd.App{{Name: "feed", ImageTag: "20261217-1100-aaa"}}
+	e.argo.apps = []argocd.App{{Name: "feed", ImageTag: "20261217-1100-aaa"},
+		{Name: "broken", Images: []string{"k3d-microblog-registry:5050/broken:20261218-0900-ccc"}}}
 
 	rec := e.do(t, "GET", "/api/v1/preview/images", "")
 	var imgs []imageView
 	json.Unmarshal(rec.Body.Bytes(), &imgs)
 	if len(imgs) != 2 || imgs[0].Service != "broken" || imgs[0].Error == "" ||
-		imgs[1].CurrentTag != "20261217-1100-aaa" || len(imgs[1].Tags) != 2 {
+		imgs[0].CurrentTag != "20261218-0900-ccc" || imgs[0].Pinned ||
+		imgs[1].CurrentTag != "20261217-1100-aaa" || !imgs[1].Pinned || len(imgs[1].Tags) != 2 {
 		t.Fatalf("%s", rec.Body)
 	}
 
@@ -302,6 +304,22 @@ func TestPreview(t *testing.T) {
 	rec = e.do(t, "POST", "/api/v1/preview/deploy", `{"service":"feed","tag":"latest"}`)
 	if rec.Code != 200 || e.argo.tagSet["feed"] != "latest" || len(e.argo.synced) != 1 {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestRunningTag(t *testing.T) {
+	for _, c := range []struct {
+		app  argocd.App
+		want string
+	}{
+		{argocd.App{}, "latest"},
+		{argocd.App{Images: []string{"reg:5050/x:abc"}}, "abc"},
+		{argocd.App{Images: []string{"reg:5050/x"}}, "latest"},
+		{argocd.App{ImageTag: "pin", Images: []string{"reg:5050/x:abc"}}, "pin"},
+	} {
+		if got := runningTag(c.app); got != c.want {
+			t.Errorf("%+v: %s, want %s", c.app, got, c.want)
+		}
 	}
 }
 

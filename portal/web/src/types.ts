@@ -36,6 +36,7 @@ export type Image = {
   service: string
   tags: string[]
   current_tag: string
+  pinned: boolean
   error?: string
 }
 

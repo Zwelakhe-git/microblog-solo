@@ -106,3 +106,4 @@ input:focus, select:focus { outline: 2px solid var(--accent-soft); border-color:
 .settings div { display: grid; grid-template-columns: 200px 1fr; padding: 10px 0; border-bottom: 1px solid var(--border); }
 .settings div:last-child { border-bottom: none; }
 .settings dd { margin: 0; }
+.badge.pin { margin-left: 8px; }

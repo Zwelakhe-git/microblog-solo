@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build a service's image and push it to the local registry.
+# Build a service's image by hand and push it to the local registry.
+# Normally Jenkins does this on every push (see Jenkinsfile); this is the fallback.
 #   ./platform/build.sh feed-service      (code in services/feed-service)
 #   ./platform/build.sh portal            (code in portal)
 # Pushes two tags: a fixed one (YYYYMMDD-HHMM-<commit>) for Preview Builds,
@@ -29,7 +30,7 @@ if command -v kubectl >/dev/null && kubectl -n "$ns" get deployment "$name" >/de
     kubectl -n "$ns" rollout restart deployment "$name" >/dev/null
     info "restarted ${name} to run the new latest"
   else
-    info "${name} is pinned to ${running##*:}; pick ${tag} on the portal's Preview Builds page to run it"
+    info "${name} runs ${running##*:} (set by Jenkins or Preview Builds); pick ${tag} on the portal's Preview Builds page to run this build"
   fi
 fi
 info "pushed ${name}:${tag} and ${name}:latest"

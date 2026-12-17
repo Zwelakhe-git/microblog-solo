@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"microblog-solo/portal/internal/argocd"
@@ -247,6 +248,7 @@ type imageView struct {
 	Service    string   `json:"service"`
 	Tags       []string `json:"tags"`
 	CurrentTag string   `json:"current_tag"`
+	Pinned     bool     `json:"pinned"` // set on the Preview Builds page; CI deploys do not override it
 	Error      string   `json:"error,omitempty"`
 }
 
@@ -255,8 +257,9 @@ func (s *Server) previewImages(w http.ResponseWriter, r *http.Request) {
 	out := []imageView{}
 	for _, sv := range s.Store.Services() {
 		v := imageView{Service: sv.Name, Tags: []string{}, CurrentTag: "latest"}
-		if a, ok := apps[sv.Name]; ok && a.ImageTag != "" {
-			v.CurrentTag = a.ImageTag
+		if a, ok := apps[sv.Name]; ok {
+			v.CurrentTag = runningTag(a)
+			v.Pinned = a.ImageTag != ""
 		}
 		tags, err := s.Registry.Tags(r.Context(), sv.Name)
 		if err != nil {
@@ -267,6 +270,20 @@ func (s *Server) previewImages(w http.ResponseWriter, r *http.Request) {
 		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// runningTag is the tag Argo CD runs: the Preview Builds pin if there is one,
+// otherwise the tag of the deployed image (from deploy/values, set by CI).
+func runningTag(a argocd.App) string {
+	if a.ImageTag != "" {
+		return a.ImageTag
+	}
+	for _, img := range a.Images {
+		if i := strings.LastIndex(img, ":"); i > strings.LastIndex(img, "/") {
+			return img[i+1:]
+		}
+	}
+	return "latest"
 }
 
 func (s *Server) previewDeploy(w http.ResponseWriter, r *http.Request) {

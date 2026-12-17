@@ -8,6 +8,8 @@ load_env
 
 grep -q "repoURL: ${REPO_URL}" "$ROOT/deploy/apps/portal.yaml" ||
   die "deploy/apps/portal.yaml has another repoURL than ${REPO_URL}. Fix it, commit and push, then run again."
+grep -q "${REPO_URL}" "$ROOT/deploy/apps/jenkins.yaml" ||
+  die "deploy/apps/jenkins.yaml clones another repository than ${REPO_URL}. Fix url(...) there, commit and push, then run again."
 git -C "$ROOT" fetch -q origin "$GITHUB_BRANCH" 2>/dev/null &&
   [[ -z "$(git -C "$ROOT" diff --name-only "origin/$GITHUB_BRANCH" -- deploy charts)" ]] ||
   warn "deploy/ or charts/ differ from GitHub. Argo CD deploys what is on GitHub, so push first."
@@ -100,6 +102,17 @@ kubectl -n platform create secret generic portal-secrets \
   --from-literal=DOMAIN="$DOMAIN" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 
+# Jenkins: admin login, and the GitHub token for cloning and bot commits.
+kubectl create namespace ci --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+JENKINS_PASSWORD=$(kubectl -n ci get secret jenkins-admin -o jsonpath='{.data.jenkins-admin-password}' 2>/dev/null | base64 -d || true)
+[[ -n "$JENKINS_PASSWORD" ]] || JENKINS_PASSWORD=$(head -c 18 /dev/urandom | base64 | tr -d '=+/')
+kubectl -n ci create secret generic jenkins-admin \
+  --from-literal=jenkins-admin-user=admin --from-literal=jenkins-admin-password="$JENKINS_PASSWORD" \
+  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl -n ci create secret generic jenkins-github \
+  --from-literal=username="${GITHUB_REPO%%/*}" --from-literal=token="$GITHUB_TOKEN" \
+  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+
 info "6/7 portal image"
 bash "$ROOT/platform/build.sh" portal
 
@@ -113,6 +126,8 @@ Done. Argo CD needs a minute or two to deploy the portal.
 
   Portal   http://portal.${DOMAIN}${PORT_SUFFIX}
   Argo CD  ${ARGO}   (user: admin, password: ${ADMIN_PASSWORD})
+  Jenkins  http://jenkins.${DOMAIN}${PORT_SUFFIX}   (user: admin, password: ${JENKINS_PASSWORD})
+           first start takes a few minutes (it installs plugins)
 
   kubectl get applications -n argocd     # what Argo CD manages
   kubectl get pods -A                    # everything running

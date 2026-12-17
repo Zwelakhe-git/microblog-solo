@@ -41,7 +41,8 @@ export default function Preview() {
       <header className="page-header">
         <h1>Preview Builds</h1>
         <p className="muted">
-          Run any image version that <code>platform/build.sh</code> pushed to the registry.
+          Run any image version in the registry. A pinned service keeps that version until you pin another one;
+          new CI builds do not replace it.
         </p>
       </header>
       {message && <div className="alert success">{message}</div>}
@@ -68,13 +69,14 @@ export default function Preview() {
                 </td>
                 <td>
                   <code>{img.current_tag}</code>
+                  {img.pinned && <span className="badge amber pin">pinned</span>}
                 </td>
                 <td>
                   {img.error ? (
                     <span className="badge red">{img.error}</span>
                   ) : img.tags.length === 0 ? (
                     <span className="muted small">
-                      No images yet — run <code>./platform/build.sh {img.service}</code>
+                      No images yet — Jenkins builds it after the next push
                     </span>
                   ) : (
                     <select

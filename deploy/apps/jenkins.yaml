@@ -1,0 +1,94 @@
+# Jenkins, installed by Argo CD from the official Helm chart. The pipeline is
+# the Jenkinsfile in the repo root; the job itself is created by the
+# "configuration as code" block below, so nothing is clicked together by hand.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: jenkins
+  namespace: argocd
+  labels:
+    microblog-solo/kind: platform
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://charts.jenkins.io
+    chart: jenkins
+    targetRevision: 5.*
+    helm:
+      valuesObject:
+        controller:
+          # login: admin / password from the jenkins-admin Secret (platform/bootstrap.sh)
+          admin:
+            existingSecret: jenkins-admin
+            userKey: jenkins-admin-user
+            passwordKey: jenkins-admin-password
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1536Mi }
+          javaOpts: "-Xmx1g"
+          ingress:
+            enabled: true
+            hostName: jenkins.localhost
+          additionalPlugins:
+            - job-dsl
+          # The GitHub token from the jenkins-github Secret, usable below as
+          # ${jenkins-github-username} / ${jenkins-github-token}
+          additionalExistingSecrets:
+            - name: jenkins-github
+              keyName: username
+            - name: jenkins-github
+              keyName: token
+          JCasC:
+            configScripts:
+              github-credentials: |
+                credentials:
+                  system:
+                    domainCredentials:
+                      - credentials:
+                          - usernamePassword:
+                              scope: GLOBAL
+                              id: github
+                              description: GitHub token (clone + bot commits)
+                              username: ${jenkins-github-username}
+                              password: ${jenkins-github-token}
+              pipeline-job: |
+                jobs:
+                  - script: |
+                      pipelineJob('microblog-solo') {
+                        description('Builds changed services and deploys them through Git')
+                        properties {
+                          pipelineTriggers {
+                            triggers {
+                              pollSCM { scmpoll_spec('* * * * *') }
+                            }
+                          }
+                        }
+                        definition {
+                          cpsScm {
+                            lightweight(true)
+                            scriptPath('Jenkinsfile')
+                            scm {
+                              git {
+                                remote {
+                                  url('https://github.com/Zwelakhe-git/microblog-solo.git')
+                                  credentials('github')
+                                }
+                                branch('*/main')
+                              }
+                            }
+                          }
+                        }
+                      }
+        persistence:
+          size: 4Gi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ci
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

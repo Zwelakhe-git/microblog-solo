@@ -120,7 +120,8 @@ export default function Catalog() {
                           </p>
                           {s.health_status !== 'Healthy' && (
                             <p className="muted small">
-                              No image yet? Build it: <code>./platform/build.sh {s.service_name}</code>
+                              No image yet? Jenkins builds it within a few minutes of a push (or run{' '}
+                              <code>./platform/build.sh {s.service_name}</code>).
                             </p>
                           )}
                         </div>

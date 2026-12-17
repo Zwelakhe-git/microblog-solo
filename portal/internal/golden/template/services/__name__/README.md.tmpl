@@ -12,10 +12,8 @@ curl localhost:8080/health
 
 ## Deploy
 
-```bash
-./platform/build.sh [[.Name]]     # build the image and push it to the local registry
-```
+Push your changes. Jenkins builds the image, commits its tag to
+`deploy/values/[[.Name]].yaml`, and Argo CD deploys it. Then open
+http://[[.Name]].[[.Domain]].
 
-Argo CD deploys `deploy/apps/[[.Name]].yaml` on its own. Open
-http://[[.Name]].[[.Domain]] once it is Healthy, or pick another image
-tag on the portal's Preview Builds page.
+Without Jenkins: `./platform/build.sh [[.Name]]` builds and pushes by hand.
