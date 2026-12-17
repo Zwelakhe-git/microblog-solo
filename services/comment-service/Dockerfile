@@ -1,13 +1,14 @@
 FROM golang:1.26-alpine AS build
+
 WORKDIR /src
-COPY go.mod go.sum* ./
+COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/app .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/comment-service .
 
-FROM alpine:3.20
-RUN adduser -D -u 10001 app
-USER app
-COPY --from=build /out/app /app
-EXPOSE 8080
-ENTRYPOINT ["/app"]
+FROM gcr.io/distroless/static-debian12:nonroot
+
+COPY --from=build /out/comment-service /comment-service
+EXPOSE 8084
+USER nonroot:nonroot
+ENTRYPOINT ["/comment-service"]
