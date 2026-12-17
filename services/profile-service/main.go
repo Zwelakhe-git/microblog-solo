@@ -1,66 +1,116 @@
-// profile-service — created by the Microblog developer portal (Golden Path).
 package main
 
 import (
 	"context"
-	"encoding/json"
-	"errors"
+	"fmt"
+	"log"
 	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"profile_service/internal/config"
+	"profile_service/internal/database"
+	"profile_service/internal/handlers"
+	"profile_service/internal/httpx"
+	"profile_service/internal/middleware"
+	"profile_service/internal/redisdb"
+	"strings"
 	"syscall"
 	"time"
 )
 
-const serviceName = "profile-service"
-
 func main() {
-	port := os.Getenv("PORT")
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) > 0 {
+				return a
+			}
+			switch a.Key {
+			case slog.TimeKey:
+				t := a.Value.Time()
+				a.Key = "timestamp"
+				a.Value = slog.StringValue(t.Format("2006-01-02T15:04:05.000Z07:00"))
+			case slog.LevelKey:
+				if lvl, ok := a.Value.Any().(slog.Level); ok {
+					a.Value = slog.StringValue(strings.ToLower(lvl.String()))
+				}
+			}
+			return a
+		},
+	}))
+	slog.SetDefault(logger)
+	ctx := context.Background()
+	port := os.Getenv("APP_PORT")
+
 	if port == "" {
-		port = "8080"
+		port = "8081"
 	}
+	if err := database.Connect(ctx); err != nil {
+		log.Fatal(err)
+	}
+	slog.Info("connected to postgres")
+	if err := redisdb.Connect(ctx); err != nil {
+		log.Fatal(err)
+	}
+	slog.Info("connected to redis")
+	os.MkdirAll(filepath.Join(config.UploadsDir, "avatars"), 0755)
+
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("OK"))
+	})
+
+	mux.HandleFunc("/ready", func(w http.ResponseWriter, r *http.Request) {
+		if database.Pool == nil {
+			http.Error(w, "service not connected to postgres", http.StatusServiceUnavailable)
+			return
+		}
+		if redisdb.RedisCli == nil {
+			http.Error(w, "service not connected to redis", http.StatusServiceUnavailable)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		w.Write([]byte("OK"))
+	})
+
+	mux.Handle("GET /api/v1/users/{userId}", httpx.Adapt(handlers.GetUser))
+	mux.Handle("PATCH /api/v1/users/me", middleware.RequireAuth(httpx.Adapt(handlers.EditProfile)))
+	mux.Handle("PUT /api/v1/users/me/avatar", middleware.RequireAuth(httpx.Adapt(handlers.UploadAvatar)))
+	mux.Handle("DELETE /api/v1/users/me", middleware.RequireAuth(httpx.Adapt(handlers.DeleteAccount)))
+	mux.Handle("GET /api/v1/users/{userId}/followers", httpx.Adapt(handlers.ListFollowers))
+	mux.Handle("GET /api/v1/users/{userId}/following", httpx.Adapt(handlers.ListFollowing))
+	mux.Handle("PUT /api/v1/users/{userId}/follow", middleware.RequireAuth(httpx.Adapt(handlers.Follow)))
+	mux.Handle("DELETE /api/v1/users/{userId}/follow", middleware.RequireAuth(httpx.Adapt(handlers.Unfollow)))
 
 	srv := &http.Server{
-		Addr:              ":" + port,
-		Handler:           routes(),
+		Addr:    fmt.Sprintf(":%s", port),
+		Handler: middleware.Logger(mux),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
 	go func() {
-		slog.Info("listening", "service", serviceName, "port", port)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			slog.Error("server stopped", "err", err)
+		slog.Info(fmt.Sprintf("Listening on port %s", port))
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			slog.Error("Server failed to start", "error", err)
 			os.Exit(1)
 		}
 	}()
 
-	<-ctx.Done()
-	shutdown, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGTERM, os.Interrupt)
+
+	<-quit
+	slog.Info("Shutting down server gracefully...")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_ = srv.Shutdown(shutdown)
-}
 
-func routes() http.Handler {
-	mux := http.NewServeMux()
-	// Kubernetes probes: /health = the process is alive, /ready = it can take traffic.
-	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
-	})
-	mux.HandleFunc("GET /ready", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"status": "ready"})
-	})
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{"service": serviceName})
-	})
-	return mux
-}
+	if err := srv.Shutdown(ctx); err != nil {
+		slog.Error("Server forced to shutdown:", "error", err)
+	}
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	slog.Info("Server exited")
 }
