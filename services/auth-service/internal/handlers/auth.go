@@ -8,6 +8,7 @@ import (
 	"auth_service/internal/limiter"
 	"auth_service/internal/models"
 	"auth_service/internal/reqctx"
+	"auth_service/internal/schemas"
 	"auth_service/internal/store"
 	"encoding/json"
 	"errors"
@@ -17,8 +18,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -109,11 +108,7 @@ func Login(w http.ResponseWriter, r *http.Request) error{
 		Token string `json:"access_token"`
 		TokenType string `json:"token_type"`
 		ExpiresIn int `json:"expires_in"`
-		User struct {
-			ID uuid.UUID `json:"id"`
-			Username string `json:"username"`
-			Role models.Role `json:"role"`
-		} `json:"user"`
+		User schemas.UserRead `json:"user"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
@@ -128,8 +123,8 @@ func Login(w http.ResponseWriter, r *http.Request) error{
 	}
 	var storedPassword string
 	var status models.ContentStatus
-	sql := "SELECT u.id, p.username, u.role, u.status, u.password_hash FROM auth.users u JOIN profile.profiles p USING (id) WHERE u.login = $1"
-	err = database.Pool.QueryRow(r.Context(), sql, input.Login).Scan(&output.User.ID,&output.User.Username,&output.User.Role,&status,&storedPassword)
+	sql := "SELECT u.id, u.status, u.password_hash FROM auth.users u JOIN profile.profiles p USING (id) WHERE u.login = $1"
+	err = database.Pool.QueryRow(r.Context(), sql, input.Login).Scan(&output.User.ID, &status,&storedPassword)
 	if errors.Is(err, pgx.ErrNoRows){
         return apperr.NotAuthorized("unauthorized")
     }
@@ -150,6 +145,10 @@ func Login(w http.ResponseWriter, r *http.Request) error{
 	}
 	if err := limiter.ResetLoginLimitCounter(r.Context(), input.Login); err != nil {
 		return apperr.Dependency(err.Error())
+	}
+	output.User, err = store.GetUser(r.Context(), output.User.ID)
+	if err != nil {
+		return apperr.Internal(err)
 	}
 
 	token, ttl, err := auth.CreateToken(output.User.ID)
