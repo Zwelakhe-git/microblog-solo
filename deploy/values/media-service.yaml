@@ -1,7 +1,7 @@
 # Helm values for media-service (chart: charts/service).
 image:
   repository: k3d-microblog-registry:5050/media-service
-  tag: "20261217-2354-a6392cd"
+  tag: "20261218-0007-8e80a9a"
 
 ingress:
   enabled: true
