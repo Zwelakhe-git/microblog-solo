@@ -1,7 +1,7 @@
 # Helm values for auth-service (chart: charts/service).
 image:
   repository: k3d-microblog-registry:5050/auth-service
-  tag: "20261217-2335-8311118"
+  tag: "20261218-0057-1dd3e8d"
 
 ingress:
   enabled: true
